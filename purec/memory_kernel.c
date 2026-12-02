@@ -1,6 +1,6 @@
-/* PureC OS wolfSSL heap: oom slab + PMM pages in the kernel.
+/* PureC OS wolfSSL heap: kmalloc + PMM pages in the kernel.
  *
- * oom_slab_alloc hands out 4KB-class blocks 8-byte aligned, and frees need
+ * kmalloc hands out blocks 16-byte aligned, and the old allocator needed
  * the allocation size back, so the bridge keeps a 32-byte header in front
  * of the user data and two mirror words behind it. The user data start is
  * rounded up to 16 bytes so wolfSSL sees 16-byte alignment.
@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 #include "../../src/mm/pmm.h"
-#include "../../src/mm/oom/oom_slab.h"
+#include "../../src/mm/kmalloc.h"
 
 #define WOLF_HDR_MAGIC 0x50554357ULL /* "PUCW" */
 #define WOLF_HDR_SIZE 32
@@ -81,7 +81,7 @@ void *XMALLOC(size_t n, void *heap, int type)
     }
     if (n + WOLF_SLAB_OVERHEAD <= WOLF_SLAB_MAX) {
         uint64_t raw_size = WOLF_SLAB_OVERHEAD + (uint64_t)n;
-        uint8_t *raw = oom_slab_alloc(raw_size);
+        uint8_t *raw = kzalloc(raw_size);
 
         if (raw != NULL) {
             struct wolf_hdr *hdr = (struct wolf_hdr *)raw;
@@ -138,7 +138,7 @@ void XFREE(void *p, void *heap, int type)
         return;
     }
     if (hdr->kind == WOLF_KIND_SLAB) {
-        oom_slab_free(hdr, hdr->count);
+        kfree(hdr);
     } else if (hdr->kind == WOLF_KIND_PAGES) {
         pmm_free_contiguous(hdr->phys, hdr->count);
     }
